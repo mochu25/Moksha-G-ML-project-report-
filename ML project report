@@ -1,0 +1,126 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, confusion_matrix
+
+# ----------------------------------------
+# STEP 1: CREATE SAMPLE DATASET
+# ----------------------------------------
+np.random.seed(42)
+
+n = 300
+
+data = pd.DataFrame({
+    "attendance": np.random.randint(40, 100, n),      # %
+    "internal_marks": np.random.randint(20, 100, n),  # marks
+    "study_hours": np.random.randint(1, 10, n),
+    "gender": np.random.choice([0, 1], n)  # 0=Male, 1=Female (for fairness analysis)
+})
+
+# Risk category logic
+conditions = [
+    (data["attendance"] < 60) | (data["internal_marks"] < 40),
+    (data["attendance"] < 75) | (data["internal_marks"] < 60)
+]
+
+choices = ["High Risk", "Medium Risk"]
+
+data["risk"] = np.select(conditions, choices, default="Low Risk")
+
+print("Sample Data:")
+print(data.head())
+
+# ----------------------------------------
+# STEP 2: ENCODE TARGET
+# ----------------------------------------
+data["risk_label"] = data["risk"].map({
+    "Low Risk": 0,
+    "Medium Risk": 1,
+    "High Risk": 2
+})
+
+# Features & Target
+X = data[["attendance", "internal_marks", "study_hours", "gender"]]
+y = data["risk_label"]
+
+# ----------------------------------------
+# STEP 3: TRAIN TEST SPLIT
+# ----------------------------------------
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# ----------------------------------------
+# STEP 4: SCALING
+# ----------------------------------------
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+# ----------------------------------------
+# STEP 5: MODELS
+# ----------------------------------------
+# Logistic Regression
+lr = LogisticRegression(max_iter=1000)
+lr.fit(X_train_scaled, y_train)
+lr_pred = lr.predict(X_test_scaled)
+
+# Random Forest
+rf = RandomForestClassifier(n_estimators=100, random_state=42)
+rf.fit(X_train, y_train)
+rf_pred = rf.predict(X_test)
+
+# ----------------------------------------
+# STEP 6: EVALUATION
+# ----------------------------------------
+print("\n--- Logistic Regression ---")
+print(classification_report(y_test, lr_pred))
+
+print("\n--- Random Forest ---")
+print(classification_report(y_test, rf_pred))
+
+# ----------------------------------------
+# STEP 7: FEATURE IMPORTANCE (ANALYSIS)
+# ----------------------------------------
+importance = rf.feature_importances_
+features = X.columns
+
+plt.figure()
+plt.bar(features, importance)
+plt.title("Feature Importance (Random Forest)")
+plt.xlabel("Features")
+plt.ylabel("Importance")
+plt.show()
+
+# ----------------------------------------
+# STEP 8: FAIRNESS ANALYSIS (GENDER)
+# ----------------------------------------
+results = X_test.copy()
+results["actual"] = y_test
+results["predicted"] = rf_pred
+
+grouped = results.groupby("gender")["predicted"].value_counts(normalize=True)
+
+print("\n--- Fairness Analysis (Prediction Distribution by Gender) ---")
+print(grouped)
+
+# ----------------------------------------
+# STEP 9: SAMPLE PREDICTION
+# ----------------------------------------
+sample = pd.DataFrame({
+    "attendance": [55],
+    "internal_marks": [35],
+    "study_hours": [3],
+    "gender": [0]
+})
+
+prediction = rf.predict(sample)
+
+risk_map = {0: "Low Risk", 1: "Medium Risk", 2: "High Risk"}
+
+print("\n🎯 Predicted Risk Category:", risk_map[prediction[0]])
